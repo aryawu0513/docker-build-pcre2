@@ -34,17 +34,10 @@ RUN apt update -y \
     && rm -rf /var/lib/apt/lists/*
 
 # -------------------------
-# Build pcre2
+# COPY pcre2
 # -------------------------
 COPY pcre2/ /pcre2
 WORKDIR /pcre2
-RUN ./autogen.sh 
-RUN ./configure
-RUN make -j$(nproc)
-RUN make install
-
-# Optional: Pre-build the library (faster subsequent test builds)
-RUN make libpcre2-8.la
 
 # -------------------------
 # Setup Unity
@@ -61,6 +54,23 @@ RUN echo "__attribute__((weak)) void tearDown(void) {}\n" >> unity.c
 # Compile Unity object
 RUN gcc -c -fPIC -o unity.o unity.c -I.
 
+# -------------------------
+# Patch Makefile.am BEFORE building
+# -------------------------
+# COPY patch_makefile.py /pcre2/
+WORKDIR /pcre2
+# RUN python3 patch_makefile.py
+
+# -------------------------
+# Build pcre2 once with patched Makefile.am
+# -------------------------
+RUN ./autogen.sh --enable-static --disable-shared --disable-dependency-tracking
+RUN ./configure --enable-static --disable-shared --disable-dependency-tracking
+RUN make -j$(nproc)
+RUN make install
+
+# Optional: Pre-build the library (faster subsequent test builds)
+RUN make libpcre2-8.la
 
 # Install Mull 14 (for LLVM 14)
 RUN wget https://github.com/mull-project/mull/releases/download/0.26.1/Mull-14-0.26.1-LLVM-14.0-ubuntu-x86_64-22.04.deb -O /tmp/mull.deb && \
