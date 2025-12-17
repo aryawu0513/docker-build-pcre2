@@ -125,16 +125,6 @@ make -j$(nproc) libpcre2-8.la
 def build_program(program_name):
     """Build a single program inside container (make <program_name>)."""
     print(f"  Building {program_name}...")
-    # FIRST: Force rebuild the library (has the wrapper now)
-    print(f"    Force rebuilding library with wrapper...")
-    lib_cmd = 'make -B libpcre2-8.la'
-    lib_result = run_in_container(lib_cmd, show_output=False, timeout=300)
-    
-    if lib_result.returncode != 0:
-        print(f"  ✗ Library rebuild failed")
-        return False, lib_result.stderr
-    
-    # THEN: Build the test (will link against new library)
     r = run_in_container(f'make -B {program_name}', show_output=False, timeout=300)
     if r.returncode == 0:
         print(f"  ✓ Built {program_name}")
@@ -205,12 +195,24 @@ def avg(values):
     return average
 
 
-
-def run_mull(program_name, function_name, test_filename):
+def run_mull(program_name, function_name, test_filename, HOST_PCRE_PATH):
     """Run Mull mutation testing and save output to file."""
     reports_dir = "mull-reports"
     mkdir_cmd = f"mkdir -p {reports_dir}"
     run_in_container(mkdir_cmd, show_output=False)
+
+    # Replace mull.yml
+    mull_yml_content = f"""
+mutators:
+  - cxx_all
+
+timeout: 10000
+
+includePaths:
+  - ".*/pcre2/src/{program_name}.c$"
+   """
+    mull_yml_path = os.path.join(HOST_PCRE_PATH, f"mull.yml")
+    write_host_file(mull_yml_path, mull_yml_content)
     
     # Save output to mull-reports directory
     output_file = f"{reports_dir}/mull_{program_name}_{function_name}.out"
@@ -375,7 +377,7 @@ def inject_and_test(program_name, HOST_PCRE_PATH, INJECTABLE_FUNCTION_PATH, run_
             # run Mull if enabled and tests passed
             if passed and run_mutation_testing:
                 print(f"  Function {function_name} passed tests. Running mutation testing...")
-                mull_score, mull_killed, mull_survived, mull_total, mull_output_file = run_mull(program_name, function_name, test_filename)
+                mull_score, mull_killed, mull_survived, mull_total, mull_output_file = run_mull(program_name, function_name, test_filename, HOST_PCRE_PATH)
                 result_entry.update({
                     "mull_score": mull_score if mull_score != "N/A" else None,
                     "mull_total": mull_total,
@@ -493,6 +495,6 @@ def run_build_execute_mutate_for_one_pcre_program(program_name, enable_mutation_
         print("  ✓ Cleanup complete")
 
 if __name__ == "__main__":
-    program_name = "pcre2_compile"  # change as needed
+    program_name = "pcre2_substring"  # change as needed
     enable_mutation_testing = True  # set to False to skip mutation testing
     run_build_execute_mutate_for_one_pcre_program(program_name, enable_mutation_testing)
